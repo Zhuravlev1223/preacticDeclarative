@@ -1,29 +1,6 @@
 # Библиотечная система управления (Library Management System)
 
 Декларативная система управления библиотекой, разработанная с использованием Django и принципов декларативного программирования.
-
-##  Описание 
-
-Система управления библиотекой, демонстрирующая принципы декларативного программирования в Django:
-
-- **Декларативные модели** с бизнес-правилами на уровне базы данных
-- **Сложные ORM запросы** без использования raw SQL
-- **Функциональное программирование** с чистыми функциями
-- **DRF сериализаторы** с декларативной валидацией
-- **Кастомные менеджеры** для переиспользуемых запросов
-
-## Технологии
-
-- Django 5.2.9
-- Django REST Framework
-- SQLite (по умолчанию)
-- pytest для тестирования
-
-## Требования
-
-- Python 3.8+
-- pip
-
 ##  Установка и запуск
 
 ### 1. Клонирование репозитория
@@ -113,54 +90,67 @@ python -m pytest library/tests.py::DeclarativeQueriesTestCase::test_books_after_
 
 - **URL**: `/admin/` - для управления всеми данными через веб-интерфейс
 
-## Декларативные функции
+
+
+## Декларативные конструкции
 
 ### Модели (library/models.py)
 
-Система включает 4 основные модели:
+**В модели Author использованы:**
+- `unique=True`, `db_index=True` для валидации и оптимизации
+- `validators=[MinValueValidator(1800)]` для декларативной валидации
 
-1. **Author** - авторы книг
-   - Уникальные имена
-   - Индексированные поля для быстрого поиска
+**В модели Book использованы:**
+- `BookManager()` с методами `available_books()`, `published_after()`, `with_many_pages()`
+- `models.Index` для декларативных индексов БД
 
-2. **Book** - книги библиотеки
-   - Уникальные ISBN
-   - Валидация количества страниц
-   - Связи с автором
-
-3. **Reader** - читатели библиотеки
-   - Уникальные email адреса
-   - Автоматическая дата регистрации
-
-4. **BookLoan** - записи о выдаче книг
-   - Проверка доступности книги
-   - Автоматический расчет статуса
+**В модели BookLoan использованы:**
+- `BookLoanQuerySet` с методами `active_loans()`, `overdue_loans()`
+- `@property is_overdue` для автоматического расчета статуса
 
 ### Запросы (library/services/library_queries.py)
 
-Декларативные функции для сложных запросов:
+**Запрос №1** `get_books_after_2010_with_many_pages()`:
+- Использовал `filter(publication_year__gt=2010, pages__gte=300)`
 
-- `get_books_after_2010_with_many_pages()` - книги после 2010 года с 300+ страницами
-- `get_book_count_per_author()` - количество книг каждого автора
-- `get_top_5_popular_authors_by_pages()` - топ-5 авторов по общему количеству страниц
-- `get_overdue_readers()` - читатели с просроченными книгами
-- `get_books_with_availability_status()` - статус доступности книг
+**Запрос №2** `get_book_count_per_author()`:
+- Использовал `annotate(books_count=Count('books'), total_pages=Sum('books__pages'))`
 
-### Функциональная обработка (library/services/data_processors.py)
+**Запрос №3** `get_top_5_popular_authors_by_pages()`:
+- Использовал `annotate(total_pages=Coalesce(Sum('books__pages'), 0))`
+- Применил `order_by('-total_pages')[:5]` для топ-5
 
-Функции высшего порядка для обработки данных:
+**Запрос №4** `get_overdue_readers()`:
+- Использовал `Q-объекты`: `Q(bookloans__return_date__isnull=True, bookloans__due_date__lt=timezone.now())`
 
-- `calculate_reading_time()` - расчет времени чтения
-- `get_report_data()` - генерация комплексного отчета
-- `filter_books_by_genre()` - фильтрация книг по жанрам
+**Запрос №5** `get_books_with_availability_status()`:
+- Использовал `Case/When` выражения для определения статуса
+- Применил `Subquery` и `OuterRef`
 
-### Кастомные менеджеры
+### Обработка данных (library/services/data_processors.py)
 
-**BookManager** с декларативными методами:
+**В функции calculate_reading_time():**
+- Использовал `map()` и `lambda` для функционального подхода
 
-- `available_books()` - доступные книги
-- `published_after(year)` - книги после указанного года
-- `with_many_pages(min_pages)` - книги с указанным количеством страниц
+**В функции filter_books_by_genre():**
+- Использовал `reduce()` с Q-объектами
+
+**В функции get_reading_challenges():**
+- Применил `filter()` для выборки данных
+
+### Сериализаторы (library/serializers.py)
+
+**Использовал:**
+- DRF декларативные поля: `fields`, `read_only_fields`, `source`
+- Вложенные сериализаторы: `BookSerializer(source='book', read_only=True)`
+- Декларативную валидацию через методы `validate_*()`
+
+### Тесты (library/tests.py)
+
+**Использовал:**
+- Assertions для проверки ORM-запросов
+- Валидацию кастомных менеджеров: `assert Book.objects.available_books().count() == 1`
+- Проверку Case/When логики
 
 ##  Примеры использования
 
@@ -199,36 +189,6 @@ curl -X POST http://127.0.0.1:8000/api/bookloans/ \
   -H "Content-Type: application/json" \
   -d '{"book": 1, "reader": 1, "loan_period_days": 14}'
 ```
-
-##  Архитектура проекта
-
-```
-Dicklarativ/
-├── manage.py
-├── requirements.txt
-├── pytest.ini
-├── README.md
-├── library_project/          # Настройки Django проекта
-│   ├── __init__.py
-│   ├── settings.py
-│   ├── urls.py
-│   └── wsgi.py
-└── library/                  # Основное приложение
-    ├── __init__.py
-    ├── models.py             # Декларативные модели
-    ├── serializers.py        # DRF сериализаторы
-    ├── views.py              # API endpoints
-    ├── urls.py               # Маршруты приложения
-    ├── admin.py              # Админ-панель
-    ├── tests.py              # Комплексные тесты
-    └── services/             # Бизнес-логика
-        ├── __init__.py
-        ├── library_queries.py # Декларативные ORM запросы
-        └── data_processors.py # Функциональная обработка
-```
-
-##  Демонстрируемые принципы
-
 ### Декларативность vs Императивность
 
 **Императивный подход (не используется):**
